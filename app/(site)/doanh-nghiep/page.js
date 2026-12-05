@@ -1,11 +1,10 @@
 import Link from 'next/link';
 import DirectoryClient from '@/components/DirectoryClient';
-import Icon from '@/components/Icon';
 import JsonLd from '@/components/JsonLd';
 import { getLatestLeads } from '@/lib/data';
 import { PROVINCES, matchProvince } from '@/lib/provinces';
 import { companyPath, provincePath } from '@/lib/slug';
-import { breadcrumbLd } from '@/lib/seo';
+import { absUrl, breadcrumbLd } from '@/lib/seo';
 
 // Danh bạ tương tác nằm ở client; phần dưới render trên server để công cụ tìm kiếm đọc được các liên kết.
 export const revalidate = 1800;
@@ -19,9 +18,18 @@ export const metadata = {
 export default async function DirectoryPage() {
   const latest = await getLatestLeads(24);
 
+  const list = latest.length > 0 ? {
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    name: 'Doanh nghiệp mới cập nhật',
+    numberOfItems: latest.length,
+    itemListElement: latest.map((x, i) => ({ '@type': 'ListItem', position: i + 1, name: x.company, url: absUrl(companyPath(x)) })),
+  } : null;
+
   return (
     <>
       <JsonLd data={breadcrumbLd([['Trang chủ', '/'], ['Doanh nghiệp', '/doanh-nghiep']])} />
+      {list && <JsonLd data={list} />}
       <div className="page-hero">
         <div className="container">
           <p className="eyebrow">Danh bạ</p>

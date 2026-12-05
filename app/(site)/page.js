@@ -9,6 +9,8 @@ import { FEATURED } from '@/lib/featured';
 // Trang chủ làm mới mỗi 10 phút; số liệu lấy bằng quyền công khai (không cần đăng nhập).
 export const revalidate = 600;
 
+export const metadata = { alternates: { canonical: '/' } };
+
 async function getStats() {
   const sb = publicClient();
   if (!sb) return null;
@@ -62,6 +64,7 @@ const FAQ = [
   ['RZVAEL là gì?', 'RZVAEL là nền tảng kết nối doanh nghiệp: tra cứu, lọc, xem hồ sơ chi tiết và xuất dữ liệu doanh nghiệp để tìm đúng đối tác, khách hàng và cơ hội hợp tác.'],
   ['Làm sao để kết nối với quản lý hoặc nhân sự?', 'Bật “Sẵn sàng kết nối” trong hồ sơ, sau đó tìm người phù hợp trong mục Kết nối và gửi lời mời. Hai bên chỉ trao đổi thông tin liên hệ khi lời mời được chấp nhận.'],
   ['Tôi có cần đăng ký để xem dữ liệu không?', 'Không. Bạn có thể xem danh bạ, tìm kiếm và mở hồ sơ chi tiết ngay. Đăng ký tài khoản chỉ cần khi muốn xuất CSV, xem toàn bộ dữ liệu gốc hoặc kết nối.'],
+  ['Làm sao để theo dõi doanh nghiệp hoặc cá nhân?', 'Bật “Theo dõi” trên hồ sơ doanh nghiệp để xem mọi biến động về email, điện thoại, website, địa chỉ và ngành nghề. Trong hồ sơ theo dõi, bạn ghi giai đoạn làm việc, ghi chú, cá nhân đầu mối và nhật ký tương tác. Cá nhân được theo dõi trong mục Kết nối.'],
   ['Ai được thêm hoặc sửa dữ liệu?', 'Chỉ tài khoản quản trị. Thành viên thông thường xem, tìm kiếm, xuất dữ liệu và quản lý hồ sơ cá nhân.'],
   ['Tỉnh / thành của doanh nghiệp được xác định thế nào?', 'Doanh nghiệp được gán vào đúng tỉnh / thành dựa trên địa chỉ trụ sở. Địa chỉ không ghi rõ tỉnh / thành sẽ được báo là chưa xác định, không đoán.'],
   ['Cập nhật dữ liệu thế nào?', 'Mỗi khi có thay đổi về dữ liệu hoặc tính năng, nội dung được ghi tại trang Cập nhật theo phiên bản.'],
@@ -70,32 +73,15 @@ const FAQ = [
 
 export default async function Home() {
   const stats = await getStats();
-  const org = {
-    '@context': 'https://schema.org', '@type': 'Organization',
-    name: SITE.legalName || SITE.name, alternateName: SITE.name, url: SITE.url, description: SITE.description,
-    ...(SITE.email && { email: SITE.email }), ...(SITE.phone && { telephone: SITE.phone }),
-    ...(SITE.address && { address: { '@type': 'PostalAddress', streetAddress: SITE.address, addressCountry: 'VN' } }),
-  };
   const faqLd = {
     '@context': 'https://schema.org', '@type': 'FAQPage',
     mainEntity: FAQ.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })),
   };
   const safe = o => JSON.stringify(o).replace(/</g, '\\u003c');
-  const site = {
-    '@context': 'https://schema.org', '@type': 'WebSite',
-    name: SITE.name, url: SITE.url, description: SITE.description, inLanguage: 'vi-VN',
-    potentialAction: {
-      '@type': 'SearchAction',
-      target: { '@type': 'EntryPoint', urlTemplate: `${SITE.url}/doanh-nghiep?q={search_term_string}` },
-      'query-input': 'required name=search_term_string',
-    },
-  };
 
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safe(org) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safe(faqLd) }} />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safe(site) }} />
 
       {/* HERO */}
       <section className="lp-hero">

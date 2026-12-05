@@ -29,7 +29,8 @@ export async function generateMetadata({ params }) {
     title,
     description,
     alternates: { canonical: provincePath(p) },
-    openGraph: { title, description, url: provincePath(p), type: 'website', locale: 'vi_VN', siteName: SITE.name },
+    openGraph: { title, description, url: provincePath(p), type: 'website', locale: 'vi_VN', siteName: SITE.name, images: [{ url: '/logo.png', alt: SITE.name }] },
+    twitter: { card: 'summary', title, description, images: ['/logo.png'] },
   };
 }
 
@@ -45,9 +46,18 @@ export default async function ProvincePage({ params }) {
     '@type': 'CollectionPage',
     name: `Doanh nghiệp tại ${p.short}`,
     url: absUrl(path),
+    inLanguage: 'vi-VN',
+    isPartOf: { '@id': absUrl('/#website') },
+    about: {
+      '@type': 'AdministrativeArea',
+      name: p.name,
+      geo: { '@type': 'GeoCoordinates', latitude: p.lat, longitude: p.lng },
+    },
+    ...(s && { numberOfItems: s.total }),
     ...(s?.latest?.length && {
       mainEntity: {
         '@type': 'ItemList',
+        numberOfItems: s.latest.length,
         itemListElement: s.latest.map((x, i) => ({ '@type': 'ListItem', position: i + 1, name: x.company, url: absUrl(companyPath(x)) })),
       },
     }),
@@ -84,6 +94,14 @@ export default async function ProvincePage({ params }) {
                 <div><b>{pct(s.withEmail, s.total)}%</b><span>có địa chỉ email</span></div>
                 <div><b>{pct(s.withPhone, s.total)}%</b><span>có số điện thoại</span></div>
               </div>
+
+              {s.total > 0 && (
+                <p className="muted" style={{ marginTop: 16 }}>
+                  {p.short} hiện có {fmt(s.total)} doanh nghiệp trong danh bạ, trong đó {fmt(s.withEmail)} doanh nghiệp có email
+                  và {fmt(s.withPhone)} có số điện thoại.
+                  {s.categories[0] && <> Ngành nhiều nhất là {s.categories[0].label.toLowerCase()} ({fmt(s.categories[0].count)} doanh nghiệp).</>}
+                </p>
+              )}
 
               {s.categories.length > 0 && (
                 <section aria-label="Ngành nghề nổi bật">

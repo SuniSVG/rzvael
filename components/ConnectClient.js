@@ -14,6 +14,7 @@ export default function ConnectClient() {
   const [note, setNote] = useState('');
   const [msg, setMsg] = useState({ text: '', err: false });
   const [busy, setBusy] = useState(false);
+  const [follows, setFollows] = useState(() => new Set());
 
   const loadConns = useCallback(async () => {
     const { data, error } = await sb.rpc('my_connections');
@@ -27,7 +28,12 @@ export default function ConnectClient() {
     setPeople(data || []);
   }, [sb]);
 
-  useEffect(() => { loadConns(); }, [loadConns]);
+  const loadFollows = useCallback(async () => {
+    const { data, error } = await sb.from('person_follows').select('followee_id');
+    if (!error) setFollows(new Set((data || []).map(r => r.followee_id)));
+  }, [sb]);
+
+  useEffect(() => { loadConns(); loadFollows(); }, [loadConns, loadFollows]);
   useEffect(() => {
     const t = setTimeout(() => loadPeople(q.trim()), 250);
     return () => clearTimeout(t);
@@ -51,6 +57,25 @@ export default function ConnectClient() {
     }
     setMsg({ text: `Đã gửi lời mời tới ${person.full_name || 'người này'}.`, err: false });
     loadConns();
+  }
+
+  // Theo dõi cá nhân: không cần chấp nhận kết nối; chỉ áp dụng cho người đã bật "Sẵn sàng kết nối".
+  async function toggleFollow(person) {
+    const on = follows.has(person.id);
+    const { data: { user } } = await sb.auth.getUser();
+    const { error } = on
+      ? await sb.from('person_follows').delete().eq('followee_id', person.id)
+      : await sb.from('person_follows').insert({ follower_id: user.id, followee_id: person.id });
+    if (error) return setMsg({ text: error.message, err: true });
+    setFollows(prev => {
+      const next = new Set(prev);
+      if (on) next.delete(person.id); else next.add(person.id);
+      return next;
+    });
+    setMsg({
+      text: on ? 'Đã bỏ theo dõi.' : `Đang theo dõi ${person.full_name || 'thành viên này'}. Xem trong mục Theo dõi.`,
+      err: false,
+    });
   }
 
   async function respond(conn, status) {
@@ -114,6 +139,9 @@ export default function ConnectClient() {
                 <div className="row">
                   {!rel && <button className="sm primary" disabled={busy} onClick={() => invite(p)}>Gửi lời mời</button>}
                   {rel && <span className="tag">{STATUS_TEXT[rel.status] || rel.status}</span>}
+                  <button className="sm follow-btn" aria-pressed={follows.has(p.id)} onClick={() => toggleFollow(p)}>
+                    {follows.has(p.id) ? '✓ Đang theo dõi' : '+ Theo dõi'}
+                  </button>
                 </div>
               </article>
             );

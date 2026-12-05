@@ -15,6 +15,7 @@ export default function AppNav({ isAdmin, name }) {
     ['/app', 'Tổng quan', true, true],
     ['/doanh-nghiep', 'Doanh nghiệp', true, false],
     ['/app/da-luu', 'Đã lưu', true, false],
+    ['/app/theo-doi', 'Theo dõi', true, false],
     ['/app/ket-noi', 'Kết nối', true, false],
     ['/app/upload', 'Tải lên', isAdmin, false],
     ['/app/admin/users', 'Quản trị', isAdmin, false],

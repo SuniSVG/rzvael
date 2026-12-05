@@ -1,10 +1,34 @@
 export const metadata = {
   title: 'Changelog',
   description: 'Nhật ký thay đổi của RZVAEL theo phiên bản: tính năng mới, cải tiến và sửa lỗi.',
+  alternates: { canonical: '/changelog' },
 };
 
 // Mỗi bản phát hành: phiên bản, ngày, và danh sách thay đổi. Thêm bản mới lên đầu danh sách.
 const RELEASES = [
+  {
+    version: '4.5.0',
+    date: '05/12/2026',
+    title: 'Theo dõi doanh nghiệp và cá nhân, lịch sử thay đổi, sửa lỗi SEO kỹ thuật',
+    groups: [
+      { type: 'Mới', items: [
+        'Theo dõi doanh nghiệp: bật “Theo dõi” trên hồ sơ để xem mọi biến động về email, điện thoại, website, địa chỉ, ngành nghề, đánh giá và bản đồ.',
+        'Lịch sử thay đổi cho từng doanh nghiệp, ghi tự động mỗi khi dữ liệu nhập vào khác với dữ liệu cũ. Nhập lại cùng dữ liệu không tạo bản ghi nhiễu.',
+        'Trang quản lý theo dõi cho từng doanh nghiệp: giai đoạn làm việc, ghi chú riêng, danh sách cá nhân đầu mối và nhật ký tương tác (cuộc gọi, email, gặp mặt).',
+        'Theo dõi cá nhân trong mục Kết nối (chỉ với người đã bật “Sẵn sàng kết nối”). Mục Theo dõi gom biến động, doanh nghiệp và cá nhân vào một nơi.',
+      ]},
+      { type: 'Cải tiến SEO', items: [
+        'Sửa canonical: trước đây các trang không khai báo riêng đều trỏ về trang chủ. Nay mỗi trang có canonical của chính nó.',
+        'Sơ đồ trang đọc đủ toàn bộ hồ sơ doanh nghiệp, không còn bị cắt ở 1.000 dòng.',
+        'Dữ liệu có cấu trúc đầy đủ hơn: WebSite có ô tìm kiếm, Organization, WebPage có ngày cập nhật, trang tỉnh có tọa độ và số liệu.',
+        'robots.txt chặn trang đăng nhập và các tổ hợp bộ lọc trùng lặp trong danh bạ.',
+        'Mô tả hồ sơ ngắn gọn hơn, đủ trong vùng hiển thị của kết quả tìm kiếm; ảnh chia sẻ mạng xã hội dùng logo chung.',
+      ]},
+      { type: 'Sửa lỗi', items: [
+        'Thống kê ngành nghề trên trang tỉnh / thành đếm đủ dữ liệu thay vì chỉ 1.000 dòng đầu.',
+      ]},
+    ],
+  },
   {
     version: '4.4.0',
     date: '05/12/2026',

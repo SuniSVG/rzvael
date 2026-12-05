@@ -3,6 +3,7 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import Icon from '@/components/Icon';
 import JsonLd from '@/components/JsonLd';
 import SaveButton from '@/components/SaveButton';
+import FollowButton from '@/components/FollowButton';
 import { getLeadByKey, getRelatedLeads } from '@/lib/data';
 import { companyPath, keyFromSlug, provincePath } from '@/lib/slug';
 import { matchProvince } from '@/lib/provinces';
@@ -21,12 +22,13 @@ async function load(slug) {
   return key ? getLeadByKey(key) : null;
 }
 
+// Mô tả thẻ meta: 120–160 ký tự là vùng hiển thị tốt nhất trên kết quả tìm kiếm.
 function describe(x, p) {
-  const head = `${x.company}${x.category ? ` hoạt động trong lĩnh vực ${x.category}` : ''}${p ? ` tại ${p.short}` : ''}.`;
+  const head = `${x.company}${x.category ? ` — ${x.category}` : ''}${p ? ` tại ${p.short}` : ''}.`;
   const addr = x.address ? ` Địa chỉ: ${x.address}.` : '';
-  const ch = [x.phone && 'số điện thoại', (x.emails || []).length && 'email', x.website && 'website'].filter(Boolean);
-  const contact = ch.length ? ` Có ${ch.join(', ')} để liên hệ.` : ' Thông tin liên hệ đang được cập nhật.';
-  return `${head}${addr}${contact}`.slice(0, 300);
+  const ch = [x.phone && 'điện thoại', (x.emails || []).length && 'email', x.website && 'website'].filter(Boolean);
+  const contact = ch.length ? ` Liên hệ qua ${ch.join(', ')}.` : ' Thông tin liên hệ đang được cập nhật.';
+  return `${head}${addr}${contact} Xem hồ sơ đầy đủ trên ${SITE.name}.`.slice(0, 300);
 }
 
 export async function generateMetadata({ params }) {
@@ -41,8 +43,8 @@ export async function generateMetadata({ params }) {
     title,
     description,
     alternates: { canonical: url },
-    openGraph: { title, description, url, type: 'website', locale: 'vi_VN', siteName: SITE.name },
-    twitter: { card: 'summary', title, description },
+    openGraph: { title, description, url, type: 'website', locale: 'vi_VN', siteName: SITE.name, images: [{ url: '/logo.png', alt: SITE.name }] },
+    twitter: { card: 'summary', title, description, images: ['/logo.png'] },
   };
 }
 
@@ -59,17 +61,33 @@ export default async function CompanyPage({ params }) {
   const related = await getRelatedLeads(x.category, x.id);
   const website = /^https?:\/\//i.test(x.website || '') ? x.website : null;
   const emails = x.emails || [];
+  const pageUrl = absUrl(canonical);
+  const published = x.first_seen || x.created_at;
 
   const org = {
     '@context': 'https://schema.org',
     '@type': 'Organization',
+    '@id': `${pageUrl}#organization`,
     name: x.company,
-    url: absUrl(canonical),
+    url: pageUrl,
+    mainEntityOfPage: pageUrl,
     ...(x.phone && { telephone: x.phone }),
     ...(emails[0] && { email: emails[0] }),
     ...(website && { sameAs: [website] }),
     ...(x.address && { address: { '@type': 'PostalAddress', streetAddress: x.address, ...(p && { addressRegion: p.short }), addressCountry: 'VN' } }),
     ...(x.category && { description: x.category }),
+  };
+  const webpage = {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    '@id': pageUrl,
+    url: pageUrl,
+    name: `${x.company}${p ? ` · ${p.short}` : ''}`,
+    inLanguage: 'vi-VN',
+    isPartOf: { '@id': absUrl('/#website') },
+    about: { '@id': `${pageUrl}#organization` },
+    ...(x.updated_at && { dateModified: x.updated_at }),
+    ...(published && { datePublished: published }),
   };
   const crumbs = [['Trang chủ', '/'], ['Doanh nghiệp', '/doanh-nghiep']];
   if (p) crumbs.push([p.short, provincePath(p)]);
@@ -78,6 +96,7 @@ export default async function CompanyPage({ params }) {
   return (
     <>
       <JsonLd data={org} />
+      <JsonLd data={webpage} />
       <JsonLd data={breadcrumbLd(crumbs)} />
 
       <section className="page-hero">
@@ -95,6 +114,7 @@ export default async function CompanyPage({ params }) {
           </div>
           <div className="row" style={{ marginTop: 16 }}>
             <SaveButton leadId={x.id} />
+            <FollowButton leadId={x.id} />
             {website && <a className="btn" href={website} target="_blank" rel="noopener noreferrer">Truy cập website</a>}
           </div>
         </div>
@@ -148,8 +168,8 @@ export default async function CompanyPage({ params }) {
             <article className="card">
               <h2>Thông tin dữ liệu</h2>
               <dl className="kv">
-                <dt>Cập nhật</dt><dd>{dateVi(x.updated_at)}</dd>
-                <dt>Ghi nhận</dt><dd>{dateVi(x.first_seen || x.created_at)}</dd>
+                <dt>Cập nhật</dt><dd><time dateTime={x.updated_at || undefined}>{dateVi(x.updated_at)}</time></dd>
+                <dt>Ghi nhận</dt><dd><time dateTime={published || undefined}>{dateVi(published)}</time></dd>
                 <dt>Nguồn</dt><dd>{SOURCE[x.source] || 'Không rõ'}</dd>
               </dl>
               <p className="muted small">Thông tin được tổng hợp từ nguồn công khai và có thể thay đổi. Hãy kiểm tra lại trước khi liên hệ.</p>
