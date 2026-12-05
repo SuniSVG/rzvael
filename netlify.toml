@@ -2,6 +2,8 @@
 # Netlify tự nhận diện Next.js qua plugin @netlify/plugin-nextjs (không cần set publish dir).
 [build]
   command = "npm run build"
+  # Thư mục build của Next.js. Plugin kiểm tra publish không được trùng thư mục gốc.
+  publish = ".next"
 
 [build.environment]
   # Next.js 15 yêu cầu Node 18.18+. Dùng Node 22 LTS.
