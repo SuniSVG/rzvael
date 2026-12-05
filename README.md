@@ -6,8 +6,22 @@ Nền tảng **RZVAEL — Nơi kết nối doanh nghiệp**. Next.js (App Router
 - **Công khai, không cần đăng nhập**: trang chủ, Về RZVAEL, Liên hệ, Điều khoản, Chính sách bảo mật, **Doanh nghiệp** (tìm kiếm, lọc, hồ sơ chi tiết gồm kênh liên hệ, khu vực, thông tin dữ liệu và doanh nghiệp cùng ngành), **Changelog** (nhật ký thay đổi theo phiên bản).
 - **Thành viên đăng nhập**: xuất CSV theo bộ lọc, xem toàn bộ cột gốc, hồ sơ cá nhân (đổi họ tên, công ty, chức danh, khu vực, mật khẩu), kết nối với quản lý và nhân sự.
 - **Kết nối**: `/app/ket-noi` để tìm quản lý và nhân sự, gửi và trả lời lời mời.
-- **Quản trị viên**: tải lên file CSV/JSON; quản lý tài khoản và cấp / bỏ quyền quản trị.
+- **Cào thông tin** (`/app/cao`): chọn doanh nghiệp có website, xem giá, gửi yêu cầu; xem nhân sự và trang đã đọc.
+- **Số dư** (`/app/vi`): xem số dư, lịch sử biến động, tạo mã nạp tiền.
+- **Quản trị viên**: tải lên file CSV/JSON; quản lý tài khoản và cấp / bỏ quyền quản trị; **Thanh toán** (`/app/admin/thanh-toan`): đổi bảng giá, xác nhận nạp tiền, điều chỉnh số dư, xem yêu cầu cào.
 - Đăng ký, đăng nhập, quên mật khẩu, đặt lại mật khẩu (gửi link qua email).
+
+## Migration v4.6: cào thông tin và thanh toán
+Chạy lại `supabase/schema.sql` trong SQL Editor (phần 13 và 14). Thêm:
+- **Cào thông tin**: thành viên chọn doanh nghiệp có website, gửi yêu cầu, máy chủ quét (VPS) đọc website và ghi nhân sự, trang vào `website_pages` và `company_staff`. Kết quả chỉ hiện với thành viên đã mở khóa công ty đó.
+- **Bảng giá** (`pricing`): mặc định 5.000 đ mỗi 10 doanh nghiệp, làm tròn lên theo khối. Admin đổi được trong trang Thanh toán. Công ty đã mở khóa không bị tính lại. Quản trị viên cào miễn phí.
+- **Số dư và nạp tiền**: sổ cái `credit_ledger` chỉ ghi qua hàm. Thành viên tạo mã nạp, chuyển khoản kèm mã; admin bấm “Đã nhận tiền” để cộng số dư. Yêu cầu cào lỗi hoặc bị dừng được **hoàn tiền tự động**.
+
+Trước khi mở cho khách, điền thông tin chuyển khoản trong `lib/site.js` (`PAYMENT`). Nếu để trống, trang nạp chỉ hiện mã và yêu cầu liên hệ quản trị viên.
+
+Lưu ý: chưa có cổng thanh toán tự động. Việc xác nhận chuyển khoản là thủ công. Có thể nối SePay hoặc cổng khác sau này để tự xác nhận theo nội dung chuyển khoản.
+
+Máy chủ quét (VPS, dự án rzvael-vps) phải đang chạy với tài khoản admin thì các yêu cầu cào mới được xử lý.
 
 ## Migration v4.5
 Chạy lại `supabase/schema.sql` trong SQL Editor (phần 12). Thêm các bảng `company_follows`, `company_contacts`, `company_activities`, `person_follows`, `lead_changes`, trigger ghi lịch sử, các hàm `my_followed_people` và `can_follow_person`, cùng RLS. Lịch sử thay đổi chỉ ghi từ thời điểm chạy migration; dữ liệu cũ không được hồi tố.
@@ -41,7 +55,10 @@ Mở `lib/site.js` và điền tên pháp lý, mã số thuế, địa chỉ, em
 | `/app/ket-noi` | Đăng nhập | Tìm và kết nối quản lý, nhân sự |
 | `/changelog` | Công khai | Nhật ký thay đổi |
 | `/app/profile` | Đăng nhập | Hồ sơ |
+| `/app/cao` | Đăng nhập | Cào thông tin doanh nghiệp (trả phí theo khối; admin miễn phí) |
+| `/app/vi` | Đăng nhập | Số dư, nạp tiền |
 | `/app/upload` | Quản trị | Tải lên dữ liệu |
+| `/app/admin/thanh-toan` | Quản trị | Bảng giá, xác nhận nạp, điều chỉnh số dư |
 | `/app/admin/users` | Quản trị | Quản lý tài khoản |
 
 Đường dẫn cũ `/app/leads`, `/app/imports` và `/lich-su`, `/ban-do`, `/thong-ke`, `/tuyen-dung` và `/app/tuyen-dung` tự chuyển hướng sang trang mới.
@@ -72,3 +89,27 @@ Mở `lib/site.js` và điền tên pháp lý, mã số thuế, địa chỉ, em
 
 ### Vercel / Node
 `npm run build` rồi `npm start`, hoặc đưa lên Vercel. Nhớ thêm biến môi trường và địa chỉ production vào Redirect URLs của Supabase.
+
+## Đăng nhập bằng Google (v4.7)
+
+Đăng nhập Google chạy qua Supabase Auth (không dùng NextAuth). Các bước cấu hình, làm một lần:
+
+1. **Google Cloud Console** → APIs & Services → OAuth consent screen: cấu hình màn hình đồng ý, thêm email hỗ trợ.
+2. **Credentials** → Create credentials → OAuth client ID → loại **Web application**.
+3. **Authorized redirect URIs**: thêm đúng một địa chỉ `https://<project-ref>.supabase.co/auth/v1/callback`.
+   `project-ref` lấy trong URL Supabase. KHÔNG dùng địa chỉ của site ở đây.
+4. Copy Client ID và Client secret, dán vào Supabase → **Authentication → Sign In / Providers → Google**, rồi bật lên.
+5. Supabase → **Authentication → URL Configuration**:
+   - Site URL: địa chỉ production, ví dụ `https://rzvael.vn`.
+   - Redirect URLs: thêm `https://<tên-miền>/auth/callback` (và `http://localhost:3000/auth/callback` khi chạy local).
+
+Luồng: nút "Tiếp tục với Google" → Google → Supabase → `/auth/callback` đổi code lấy phiên → quay về trang đang xem (`rz_next`) hoặc `/app`. Lỗi được đưa về `/login?error=...` và hiển thị đúng nguyên nhân.
+
+Ghi chú về tài khoản:
+- Hồ sơ được tạo tự động (trigger `handle_new_user`) với họ tên lấy từ Google. Chạy lại `supabase/schema.sql` (phần 15) để cập nhật trigger.
+- Nếu một email đã đăng ký bằng mật khẩu rồi mới đăng nhập Google với cùng email, Supabase có thể gộp hai cách đăng nhập vào một tài khoản. Hãy thử trên dự án thật trước khi mở cho khách.
+
+## Bảo mật và kiểm thử (v4.7)
+- `next.config.mjs` gửi các header bảo mật. CSP hiện ở chế độ **Report-Only**: mở console trên các trang chính, xử lý cảnh báo, rồi đổi `Content-Security-Policy-Report-Only` thành `Content-Security-Policy`.
+- Cảnh báo cấu hình hiện trong nhật ký build khi thiếu hoặc sai biến Supabase. Build không bị dừng.
+- Test: `npm test` (không cần Supabase). Test nằm trong thư mục `tests/`.

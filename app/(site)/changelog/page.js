@@ -7,6 +7,29 @@ export const metadata = {
 // Mỗi bản phát hành: phiên bản, ngày, và danh sách thay đổi. Thêm bản mới lên đầu danh sách.
 const RELEASES = [
   {
+    version: '4.7.0',
+    date: '05/12/2026',
+    title: 'Đăng nhập bằng Google, bảo mật nâng cao, kiểm thử tự động',
+    groups: [
+      { type: 'Mới', items: [
+        'Đăng nhập và đăng ký bằng tài khoản Google. Một cú bấm, không cần nhớ mật khẩu. Tài khoản Google mới sẽ có sẵn họ tên.',
+        'Khi bạn hủy ở màn hình Google, trang đăng nhập hiện đúng thông báo “Bạn đã hủy đăng nhập bằng Google” thay vì báo lỗi chung.',
+      ]},
+      { type: 'Bảo mật', items: [
+        'Thêm các header bảo mật cho toàn site: chống nhúng iframe, chống đoán kiểu nội dung, giới hạn quyền trình duyệt, HSTS khi chạy thật.',
+        'Chính sách nguồn nội dung (CSP) đang ở chế độ theo dõi, chưa chặn, để kiểm tra trước khi bật bắt buộc.',
+        'Đường dẫn quay lại sau đăng nhập chỉ nhận đường dẫn nội bộ, bỏ query và hash, không bao giờ quay về trang đăng nhập.',
+      ]},
+      { type: 'Cải tiến', items: [
+        'Cảnh báo cấu hình ngay khi build nếu thiếu hoặc sai biến môi trường Supabase, kể cả khi gắn nhầm khóa bí mật vào biến công khai.',
+        'Trang xác nhận email và đăng nhập Google nhận biết trường hợp link đã dùng: nếu phiên đã có sẵn thì coi như thành công.',
+      ]},
+      { type: 'Kiểm thử', items: [
+        'Bộ kiểm thử tự động (npm test) cho đăng nhập, origin sau proxy, cấu hình, quy tắc giá cào thông tin, slug, CSV và tỉnh / thành.',
+      ]},
+    ],
+  },
+  {
     version: '4.5.0',
     date: '05/12/2026',
     title: 'Theo dõi doanh nghiệp và cá nhân, lịch sử thay đổi, sửa lỗi SEO kỹ thuật',

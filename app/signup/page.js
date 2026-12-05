@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/browser';
 import { authError } from '@/lib/messages';
 import AuthShell from '@/components/AuthShell';
+import GoogleButton from '@/components/GoogleButton';
 
 export default function SignupPage() {
   const router = useRouter();
@@ -45,6 +46,10 @@ export default function SignupPage() {
   return (
     <AuthShell title="Tạo tài khoản" subtitle="Đăng ký để kết nối với các doanh nghiệp trên RZVAEL."
       footer={<Link href="/login">Đã có tài khoản? Đăng nhập</Link>}>
+      <div className="stack">
+        <GoogleButton next="/app" label="Đăng ký với Google" onError={setErr} />
+        <div className="divider"><span>hoặc dùng email</span></div>
+      </div>
       <form className="stack" onSubmit={onSubmit}>
         <label>Họ và tên
           <input required value={form.fullName} onChange={set('fullName')} />

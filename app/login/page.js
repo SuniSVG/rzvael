@@ -5,14 +5,18 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/browser';
 import { authError } from '@/lib/messages';
+import { reasonMessage } from '@/lib/auth/errors';
+import { safeNext } from '@/lib/auth/next';
 import AuthShell from '@/components/AuthShell';
+import GoogleButton from '@/components/GoogleButton';
 
 function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [err, setErr] = useState(params.get('error') === 'link' ? 'Liên kết không hợp lệ hoặc đã hết hạn.' : '');
+  const [err, setErr] = useState(reasonMessage(params.get('error')));
+  const next = safeNext(params.get('next'), '/app');
   const [busy, setBusy] = useState(false);
 
   async function onSubmit(e) {
@@ -27,9 +31,7 @@ function LoginForm() {
       return;
     }
     // Quay lại trang người dùng đang xem (chỉ nhận đường dẫn nội bộ để tránh chuyển hướng ra ngoài).
-    const next = params.get('next');
-    const dest = next && next.startsWith('/') && !next.startsWith('//') ? next : '/app';
-    router.replace(dest);
+    router.replace(next);
     router.refresh();
   }
 
@@ -45,6 +47,10 @@ function LoginForm() {
         </>
       }
     >
+      <div className="stack">
+        <GoogleButton next={next} label="Tiếp tục với Google" onError={setErr} />
+        <div className="divider"><span>hoặc dùng email</span></div>
+      </div>
       <form className="stack" onSubmit={onSubmit}>
         <label>Email
           <input type="email" required autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} />

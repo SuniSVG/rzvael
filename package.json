@@ -1,12 +1,13 @@
 {
   "name": "rzvael-web",
-  "version": "4.5.0",
+  "version": "4.7.0",
   "private": true,
   "description": "rzvael — Nơi kết nối doanh nghiệp",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "test": "node --experimental-default-type=module --test tests/*.test.js"
   },
   "dependencies": {
     "@supabase/ssr": "^0.5.2",

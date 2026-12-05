@@ -557,3 +557,331 @@ create policy "followers read changes" on public.lead_changes for select to auth
     or exists (select 1 from public.company_follows f
                where f.lead_id = lead_changes.lead_id and f.user_id = auth.uid())
   );
+
+-- ============================================================================
+-- 13) CÀO THÔNG TIN WEBSITE (v4.6): nội dung trang và nhân sự tìm được từ website
+--     doanh nghiệp. Chỉ thành viên đã MỞ KHÓA (đã trả phí) mới đọc được; quản trị
+--     viên đọc tất cả. Chỉ quản trị viên (máy chủ quét) ghi kết quả.
+--     Chạy lại an toàn.
+-- ============================================================================
+
+-- 13.1) Doanh nghiệp đã mở khóa: thành viên trả phí để xem kết quả cào của công ty này
+create table if not exists public.crawl_unlocks (
+  user_id    uuid not null references auth.users(id) on delete cascade,
+  lead_id    text not null references public.leads(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, lead_id)
+);
+alter table public.crawl_unlocks enable row level security;
+revoke all on public.crawl_unlocks from anon, authenticated, public;
+grant select on public.crawl_unlocks to authenticated;
+drop policy if exists "own unlocks read" on public.crawl_unlocks;
+create policy "own unlocks read" on public.crawl_unlocks for select to authenticated
+  using (user_id = auth.uid() or public.is_admin());
+
+-- 13.2) Yêu cầu cào: mỗi lần thành viên gửi một danh sách doanh nghiệp
+create table if not exists public.crawl_jobs (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null references auth.users(id) on delete cascade,
+  lead_ids      text[] not null,
+  companies     integer not null check (companies > 0),
+  units         integer not null check (units >= 0),
+  charged_vnd   integer not null default 0 check (charged_vnd >= 0),
+  status        text not null default 'queued' check (status in ('queued', 'running', 'done', 'failed')),
+  error         text not null default '' check (char_length(error) <= 500),
+  pages_found   integer not null default 0,
+  staff_found   integer not null default 0,
+  created_at    timestamptz not null default now(),
+  started_at    timestamptz,
+  finished_at   timestamptz
+);
+create index if not exists crawl_jobs_user_idx on public.crawl_jobs (user_id, created_at desc);
+create index if not exists crawl_jobs_status_idx on public.crawl_jobs (status, created_at);
+alter table public.crawl_jobs enable row level security;
+revoke all on public.crawl_jobs from anon, authenticated, public;
+grant select, update on public.crawl_jobs to authenticated;
+drop policy if exists "own jobs read" on public.crawl_jobs;
+create policy "own jobs read" on public.crawl_jobs for select to authenticated
+  using (user_id = auth.uid() or public.is_admin());
+-- Chỉ máy chủ quét (đăng nhập bằng admin) cập nhật trạng thái job; thành viên không sửa được
+drop policy if exists "admin updates jobs" on public.crawl_jobs;
+create policy "admin updates jobs" on public.crawl_jobs for update to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+
+-- 13.3) Kết quả cào: trang và nhân sự. Đọc theo mở khóa, ghi chỉ dành cho admin.
+create table if not exists public.website_pages (
+  lead_id     text not null references public.leads(id) on delete cascade,
+  url         text not null,
+  path        text not null default '/',
+  title       text not null default '' check (char_length(title) <= 300),
+  description text not null default '' check (char_length(description) <= 600),
+  h1          text not null default '' check (char_length(h1) <= 300),
+  content     text not null default '' check (char_length(content) <= 20000),
+  status      integer,
+  scanned_at  timestamptz not null default now(),
+  primary key (lead_id, url)
+);
+create index if not exists website_pages_lead_idx on public.website_pages (lead_id);
+
+create table if not exists public.company_staff (
+  id          uuid primary key default gen_random_uuid(),
+  lead_id     text not null references public.leads(id) on delete cascade,
+  full_name   text not null check (char_length(full_name) between 2 and 120),
+  job_title   text not null default '' check (char_length(job_title) <= 200),
+  email       text not null default '' check (char_length(email) <= 200),
+  phone       text not null default '' check (char_length(phone) <= 40),
+  source_url  text not null default '',
+  method      text not null default 'team-block' check (method in ('jsonld', 'team-block', 'manual')),
+  confidence  text not null default 'medium' check (confidence in ('high', 'medium', 'low')),
+  scanned_at  timestamptz not null default now()
+);
+create index if not exists company_staff_lead_idx on public.company_staff (lead_id);
+
+-- Hàm kiểm tra quyền đọc một công ty: admin, hoặc thành viên đã mở khóa công ty đó
+create or replace function public.can_read_lead(lid text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select public.is_admin() or exists (
+    select 1 from public.crawl_unlocks u where u.user_id = auth.uid() and u.lead_id = lid);
+$$;
+
+alter table public.website_pages enable row level security;
+alter table public.company_staff enable row level security;
+revoke all on public.website_pages, public.company_staff from anon, authenticated, public;
+grant select, insert, update, delete on public.website_pages, public.company_staff to authenticated;
+
+drop policy if exists "members read pages" on public.website_pages;
+drop policy if exists "unlocked read pages" on public.website_pages;
+create policy "unlocked read pages" on public.website_pages for select to authenticated
+  using (public.can_read_lead(lead_id));
+drop policy if exists "admin write pages" on public.website_pages;
+create policy "admin write pages" on public.website_pages for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "members read staff" on public.company_staff;
+drop policy if exists "unlocked read staff" on public.company_staff;
+create policy "unlocked read staff" on public.company_staff for select to authenticated
+  using (public.can_read_lead(lead_id));
+drop policy if exists "admin write staff" on public.company_staff;
+create policy "admin write staff" on public.company_staff for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+
+-- ============================================================================
+-- 14) BẢNG GIÁ VÀ SỐ DƯ (v4.6)
+--     Thành viên nạp tiền (chuyển khoản, quản trị viên xác nhận), rồi trả phí cào.
+--     Giá mặc định: 5.000 đ cho mỗi 10 doanh nghiệp (làm tròn lên theo khối).
+--     Quản trị viên được cào miễn phí. Sổ cái chỉ ghi qua hàm; không sửa, không xóa.
+--     Chạy lại an toàn.
+-- ============================================================================
+
+-- 14.1) Bảng giá (một dòng 'crawl')
+create table if not exists public.pricing (
+  id          text primary key,
+  price_vnd   integer not null check (price_vnd >= 0),
+  block_size  integer not null check (block_size between 1 and 100),
+  updated_at  timestamptz not null default now()
+);
+insert into public.pricing (id, price_vnd, block_size) values ('crawl', 5000, 10)
+  on conflict (id) do nothing;
+alter table public.pricing enable row level security;
+revoke all on public.pricing from anon, authenticated, public;
+grant select on public.pricing to authenticated;
+drop policy if exists "members read pricing" on public.pricing;
+create policy "members read pricing" on public.pricing for select to authenticated using (true);
+
+-- 14.2) Sổ cái số dư: mọi biến động đều là một dòng (nạp +, cào -, điều chỉnh ±)
+create table if not exists public.credit_ledger (
+  id          bigint generated always as identity primary key,
+  user_id     uuid not null references auth.users(id) on delete cascade,
+  amount_vnd  integer not null check (amount_vnd <> 0),
+  kind        text not null check (kind in ('topup', 'crawl', 'adjust')),
+  ref         text not null default '' check (char_length(ref) <= 100),
+  note        text not null default '' check (char_length(note) <= 300),
+  created_by  uuid references auth.users(id) on delete set null,
+  created_at  timestamptz not null default now()
+);
+create index if not exists credit_ledger_user_idx on public.credit_ledger (user_id, created_at desc);
+alter table public.credit_ledger enable row level security;
+revoke all on public.credit_ledger from anon, authenticated, public;
+grant select on public.credit_ledger to authenticated;
+drop policy if exists "own ledger read" on public.credit_ledger;
+create policy "own ledger read" on public.credit_ledger for select to authenticated
+  using (user_id = auth.uid() or public.is_admin());
+
+-- 14.3) Yêu cầu nạp tiền: thành viên nhận mã, chuyển khoản kèm mã, admin xác nhận
+create table if not exists public.topup_requests (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null references auth.users(id) on delete cascade,
+  amount_vnd   integer not null check (amount_vnd between 10000 and 50000000),
+  code         text not null unique check (char_length(code) between 6 and 20),
+  status       text not null default 'pending' check (status in ('pending', 'confirmed', 'rejected')),
+  created_at   timestamptz not null default now(),
+  resolved_at  timestamptz,
+  resolved_by  uuid references auth.users(id) on delete set null
+);
+create index if not exists topup_status_idx on public.topup_requests (status, created_at);
+alter table public.topup_requests enable row level security;
+revoke all on public.topup_requests from anon, authenticated, public;
+grant select on public.topup_requests to authenticated;
+drop policy if exists "own topups read" on public.topup_requests;
+create policy "own topups read" on public.topup_requests for select to authenticated
+  using (user_id = auth.uid() or public.is_admin());
+
+-- 14.4) Hàm nghiệp vụ (chạy với quyền chủ sở hữu, luôn kiểm tra auth.uid())
+create or replace function public.my_balance()
+returns integer language sql stable security definer set search_path = public as $$
+  select coalesce(sum(amount_vnd), 0)::integer from public.credit_ledger where user_id = auth.uid();
+$$;
+
+create or replace function public.request_topup(p_amount integer)
+returns text language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); v_code text;
+begin
+  if uid is null then raise exception 'Chưa đăng nhập' using errcode = '42501'; end if;
+  if p_amount is null or p_amount < 10000 or p_amount > 50000000 then
+    raise exception 'Số tiền nạp phải từ 10.000 đ đến 50.000.000 đ';
+  end if;
+  loop
+    v_code := 'RZ' || upper(substr(md5(gen_random_uuid()::text), 1, 6));
+    exit when not exists (select 1 from public.topup_requests where code = v_code);
+  end loop;
+  insert into public.topup_requests (user_id, amount_vnd, code) values (uid, p_amount, v_code);
+  return v_code;
+end $$;
+
+create or replace function public.admin_resolve_topup(p_id uuid, p_ok boolean)
+returns void language plpgsql security definer set search_path = public as $$
+declare r public.topup_requests;
+begin
+  if not public.is_admin() then raise exception 'Chỉ quản trị viên' using errcode = '42501'; end if;
+  select * into r from public.topup_requests where id = p_id for update;
+  if not found then raise exception 'Không tìm thấy yêu cầu nạp'; end if;
+  if r.status <> 'pending' then raise exception 'Yêu cầu này đã được xử lý'; end if;
+  if p_ok then
+    insert into public.credit_ledger (user_id, amount_vnd, kind, ref, note, created_by)
+      values (r.user_id, r.amount_vnd, 'topup', r.code, 'Nạp tiền đã xác nhận', auth.uid());
+    update public.topup_requests set status = 'confirmed', resolved_at = now(), resolved_by = auth.uid() where id = p_id;
+  else
+    update public.topup_requests set status = 'rejected', resolved_at = now(), resolved_by = auth.uid() where id = p_id;
+  end if;
+end $$;
+
+create or replace function public.admin_adjust_credit(p_email text, p_amount integer, p_note text)
+returns void language plpgsql security definer set search_path = public as $$
+declare uid uuid;
+begin
+  if not public.is_admin() then raise exception 'Chỉ quản trị viên' using errcode = '42501'; end if;
+  if p_amount is null or p_amount = 0 then raise exception 'Số tiền điều chỉnh phải khác 0'; end if;
+  select id into uid from public.profiles where lower(email) = lower(trim(p_email)) limit 1;
+  if uid is null then raise exception 'Không tìm thấy tài khoản với email này'; end if;
+  insert into public.credit_ledger (user_id, amount_vnd, kind, note, created_by)
+    values (uid, p_amount, 'adjust', left(coalesce(p_note, ''), 300), auth.uid());
+end $$;
+
+create or replace function public.admin_set_pricing(p_price integer, p_block integer)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Chỉ quản trị viên' using errcode = '42501'; end if;
+  if p_price < 0 or p_block < 1 or p_block > 100 then raise exception 'Giá hoặc số doanh nghiệp mỗi khối không hợp lệ'; end if;
+  update public.pricing set price_vnd = p_price, block_size = p_block, updated_at = now() where id = 'crawl';
+end $$;
+
+-- Gửi yêu cầu cào: tính tiền theo khối, trừ số dư, mở khóa công ty, tạo job cho máy chủ quét.
+-- Quản trị viên: miễn phí. Công ty đã mở khóa trước đó: không trừ tiền lần nữa.
+create or replace function public.request_crawl(p_lead_ids text[])
+returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  v_admin boolean := public.is_admin();
+  pr public.pricing;
+  ids text[];
+  n integer; units integer; cost integer; bal integer; jid uuid;
+begin
+  if uid is null then raise exception 'Chưa đăng nhập' using errcode = '42501'; end if;
+  select * into pr from public.pricing where id = 'crawl';
+  -- Khóa hồ sơ người dùng để hai yêu cầu cùng lúc không cùng tiêu một số dư
+  perform 1 from public.profiles where id = uid for update;
+
+  select coalesce(array_agg(distinct l.id order by l.id), '{}') into ids
+  from public.leads l
+  where l.id = any(p_lead_ids) and coalesce(l.website, '') <> ''
+    and (v_admin or not exists (select 1 from public.crawl_unlocks u where u.user_id = uid and u.lead_id = l.id));
+  n := coalesce(array_length(ids, 1), 0);
+  if n = 0 then raise exception 'Không có doanh nghiệp nào cần cào (thiếu website hoặc đã mở khóa)'; end if;
+  if n > 200 then raise exception 'Mỗi yêu cầu tối đa 200 doanh nghiệp'; end if;
+
+  units := ceil(n::numeric / pr.block_size);
+  cost := case when v_admin then 0 else units * pr.price_vnd end;
+  if not v_admin then
+    select coalesce(sum(amount_vnd), 0)::integer into bal from public.credit_ledger where user_id = uid;
+    if bal < cost then
+      raise exception 'Số dư không đủ: cần % đ cho % doanh nghiệp, hiện có % đ', cost, n, bal;
+    end if;
+  end if;
+
+  insert into public.crawl_jobs (user_id, lead_ids, companies, units, charged_vnd)
+    values (uid, ids, n, units, cost) returning id into jid;
+  if cost > 0 then
+    insert into public.credit_ledger (user_id, amount_vnd, kind, ref, note)
+      values (uid, -cost, 'crawl', jid::text, format('Cào %s doanh nghiệp (%s khối)', n, units));
+  end if;
+  insert into public.crawl_unlocks (user_id, lead_id)
+    select uid, x from unnest(ids) as x on conflict do nothing;
+  return jid;
+end $$;
+
+-- Quyền thực thi: chỉ người đăng nhập
+revoke execute on function public.my_balance(), public.request_topup(integer), public.admin_resolve_topup(uuid, boolean),
+  public.admin_adjust_credit(text, integer, text), public.admin_set_pricing(integer, integer),
+  public.request_crawl(text[]), public.can_read_lead(text) from public, anon;
+grant execute on function public.my_balance(), public.request_topup(integer), public.admin_resolve_topup(uuid, boolean),
+  public.admin_adjust_credit(text, integer, text), public.admin_set_pricing(integer, integer),
+  public.request_crawl(text[]), public.can_read_lead(text) to authenticated;
+
+-- Quản trị viên xem và xử lý nạp tiền, đọc mọi sổ cái (đã có qua policy ở trên)
+
+-- 14.5) Kết thúc yêu cầu cào (máy chủ quét gọi bằng tài khoản admin).
+--     Thành công: ghi số trang / nhân sự. Thất bại hoặc bị dừng: hoàn tiền và thu hồi quyền mở khóa
+--     mà yêu cầu này đã cấp (trừ công ty đã có kết quả từ một yêu cầu thành công khác).
+create or replace function public.admin_finish_crawl_job(p_id uuid, p_ok boolean, p_pages integer, p_staff integer, p_error text)
+returns void language plpgsql security definer set search_path = public as $$
+declare j public.crawl_jobs;
+begin
+  if not public.is_admin() then raise exception 'Chỉ quản trị viên' using errcode = '42501'; end if;
+  select * into j from public.crawl_jobs where id = p_id for update;
+  if not found then raise exception 'Không tìm thấy yêu cầu cào'; end if;
+  if j.status not in ('queued', 'running') then raise exception 'Yêu cầu này đã kết thúc'; end if;
+  if p_ok then
+    update public.crawl_jobs set status = 'done', pages_found = coalesce(p_pages, 0),
+      staff_found = coalesce(p_staff, 0), error = '', finished_at = now() where id = p_id;
+  else
+    update public.crawl_jobs set status = 'failed', error = left(coalesce(p_error, ''), 500), finished_at = now()
+      where id = p_id;
+    if j.charged_vnd > 0 then
+      insert into public.credit_ledger (user_id, amount_vnd, kind, ref, note, created_by)
+        values (j.user_id, j.charged_vnd, 'adjust', p_id::text, 'Hoàn tiền: yêu cầu cào không hoàn tất', auth.uid());
+    end if;
+    delete from public.crawl_unlocks u
+      where u.user_id = j.user_id and u.lead_id = any(j.lead_ids)
+        and not exists (select 1 from public.crawl_jobs o
+          where o.user_id = j.user_id and o.id <> j.id and o.status = 'done' and u.lead_id = any(o.lead_ids));
+  end if;
+end $$;
+revoke execute on function public.admin_finish_crawl_job(uuid, boolean, integer, integer, text) from public, anon;
+grant execute on function public.admin_finish_crawl_job(uuid, boolean, integer, integer, text) to authenticated;
+
+-- ============================================================================
+-- 15) ĐĂNG NHẬP GOOGLE (v4.7): hồ sơ tự tạo từ tên trong tài khoản Google.
+--     Google gửi họ tên trong metadata với khóa `full_name` hoặc `name`; đăng ký bằng email dùng `full_name`.
+--     Chạy lại an toàn.
+-- ============================================================================
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id, email, full_name, company)
+  values (new.id, new.email,
+          left(coalesce(nullif(trim(new.raw_user_meta_data->>'full_name'), ''),
+                        nullif(trim(new.raw_user_meta_data->>'name'), ''), ''), 200),
+          left(coalesce(new.raw_user_meta_data->>'company', ''), 200))
+  on conflict (id) do nothing;
+  return new;
+end $$;
